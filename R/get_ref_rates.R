@@ -16,6 +16,7 @@
 get_ref_rates <- memoise(function(trade_date = yesterday()) {
   string <-
   request(glue::glue("https://konsumenternassixdatarse-standard.capitex.vitec.net/j/FetchSecurities?datum={trade_date}&version=V2&callback=data")) %>%
+    httr2::req_timeout(30) %>%
     req_perform() %>%
     resp_body_string() %>%
     stringi::stri_unescape_unicode() %>%
