@@ -37,6 +37,13 @@ jobs:
           packages: |
             github::tux2000/comprate
 
+      - name: Diagnose reference-rate connection
+        run: |
+          host=konsumenternassixdatarse-standard.capitex.vitec.net
+          getent ahosts "$host" || true
+          curl -4 -v --connect-timeout 10 --max-time 20 -o /dev/null \
+            "https://${host}/j/FetchSecurities?datum=$(date -u -d yesterday +%F)&version=V2&callback=data"
+
       - name: Export json
         run: |
           comprate::export_json(c(90, 365, 2*365), "data.json")
