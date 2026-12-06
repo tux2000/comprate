@@ -62,6 +62,37 @@ jobs:
           test_tls "Default TLS"
           test_tls "TLS 1.2 only" --tlsv1.2 --tls-max 1.2
 
+      - name: Test reference-rate access through scrape.do
+        env:
+          SCRAPE_DO_TOKEN: ${{ secrets.scrape_do_token }}
+        run: |
+          if [ -z "$SCRAPE_DO_TOKEN" ]; then
+            echo "::error::Repository secret scrape_do_token is missing"
+            exit 1
+          fi
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          url="https://konsumenternassixdatarse-standard.capitex.vitec.net/j/FetchSecurities?datum=$(date -u -d yesterday +%F)&version=V2&callback=data"
+          printf '%s' "$SCRAPE_DO_TOKEN" |
+            curl --get --fail --silent --show-error \
+              --connect-timeout 10 --max-time 90 \
+              --data-urlencode "token@/dev/stdin" \
+              --data-urlencode "url=$url" \
+              --output "$response" \
+              --write-out 'scrape.do: HTTP %{http_code}, %{size_download} bytes, %{time_total}s\n' \
+              "https://api.scrape.do/"
+          Rscript - "$response" <<'RSCRIPT'
+          body <- readChar(commandArgs(trailingOnly = TRUE)[1], file.info(commandArgs(trailingOnly = TRUE)[1])$size)
+          xml <- stringr::str_remove(stringr::str_remove(
+            stringi::stri_unescape_unicode(body), "^data.."), "..$")
+          document <- xml2::read_xml(xml)
+          rates <- xml2::xml_find_all(document, ".//Fixingrta")
+          if (length(rates) == 0L) {
+            stop("scrape.do response contains no reference rates")
+          }
+          cat("scrape.do response validated:", length(rates), "reference rates\n")
+          RSCRIPT
+
       - name: Export json
         run: |
           comprate::export_json(c(90, 365, 2*365), "data.json")
