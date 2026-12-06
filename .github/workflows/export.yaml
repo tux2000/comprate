@@ -48,15 +48,36 @@ jobs:
           response=$(mktemp)
           trap 'rm -f "$response"' EXIT
           url="https://konsumenternassixdatarse-standard.capitex.vitec.net/j/FetchSecurities?datum=$(date -u -d yesterday +%F)&version=V2&callback=data"
-          printf '%s' "$SCRAPE_DO_TOKEN" |
-            curl --get --fail --silent --show-error \
+          if printf '%s' "$SCRAPE_DO_TOKEN" |
+            curl --get --fail-with-body --silent --show-error \
               --connect-timeout 10 --max-time 90 \
               --data-urlencode "token@/dev/stdin" \
               --data-urlencode "url=$url" \
               --data-urlencode "super=true" \
               --output "$response" \
               --write-out 'scrape.do: HTTP %{http_code}, %{size_download} bytes, %{time_total}s\n' \
-              "https://api.scrape.do/"
+              "https://api.scrape.do/"; then
+            echo "scrape.do request succeeded"
+          else
+            status=$?
+            python3 - "$response" <<'PYTHON'
+          import json
+          import os
+          import sys
+          import urllib.parse
+          with open(sys.argv[1], encoding="utf-8", errors="replace") as source:
+              body = source.read()
+          try:
+              body = json.dumps(json.loads(body), ensure_ascii=False)
+          except json.JSONDecodeError:
+              pass
+          token = os.environ["SCRAPE_DO_TOKEN"]
+          for value in (token, urllib.parse.quote(token, safe=""), urllib.parse.quote_plus(token)):
+              body = body.replace(value, "[REDACTED]")
+          print("scrape.do error response:", json.dumps(body[:4000], ensure_ascii=True))
+          PYTHON
+            exit "$status"
+          fi
           Rscript - "$response" <<'RSCRIPT'
           body <- readChar(commandArgs(trailingOnly = TRUE)[1], file.info(commandArgs(trailingOnly = TRUE)[1])$size)
           xml <- stringr::str_remove(stringr::str_remove(
