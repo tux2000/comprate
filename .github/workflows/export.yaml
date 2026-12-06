@@ -40,9 +40,27 @@ jobs:
       - name: Diagnose reference-rate connection
         run: |
           host=konsumenternassixdatarse-standard.capitex.vitec.net
-          getent ahosts "$host" || true
-          curl -4 -v --connect-timeout 10 --max-time 20 -o /dev/null \
-            "https://${host}/j/FetchSecurities?datum=$(date -u -d yesterday +%F)&version=V2&callback=data"
+          url="https://${host}/j/FetchSecurities?datum=$(date -u -d yesterday +%F)&version=V2&callback=data"
+          curl --version
+          if ! getent ahosts "$host"; then
+            echo "::warning::Reference-rate DNS lookup failed"
+          fi
+
+          test_tls() {
+            label="$1"
+            shift
+            echo "::group::${label}"
+            if curl -4 -v --connect-timeout 10 --max-time 20 -o /dev/null "$@" "$url"; then
+              echo "${label}: request succeeded"
+            else
+              status=$?
+              echo "::warning::${label}: curl exited with status ${status}"
+            fi
+            echo "::endgroup::"
+          }
+
+          test_tls "Default TLS"
+          test_tls "TLS 1.2 only" --tlsv1.2 --tls-max 1.2
 
       - name: Export json
         run: |
